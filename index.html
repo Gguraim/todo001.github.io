@@ -473,16 +473,6 @@
             display: none;
         }
 
-        .export-options {
-            display: flex;
-            gap: 10px;
-            margin-top: 10px;
-        }
-
-        .export-options button {
-            flex: 1;
-        }
-
         @media (max-width: 768px) {
             .form-row {
                 grid-template-columns: 1fr;
@@ -596,15 +586,9 @@
             <button class="action-btn btn-archive" onclick="toggleArchive()">📦 보관함</button>
             <button class="action-btn btn-clear-completed" onclick="clearCompleted()">🗑️ 완료 삭제</button>
             <button class="action-btn btn-clear-all" onclick="clearAll()">❌ 전체 삭제</button>
-            <div style="flex: 1; min-width: 200px;">
-                <button class="action-btn btn-export" onclick="toggleExportMenu()" style="width: 100%;">📥 내보내기</button>
-                <div class="export-options" id="exportMenu" style="display: none;">
-                    <button class="action-btn btn-export" onclick="exportJSON()">JSON</button>
-                    <button class="action-btn btn-export" onclick="exportCSV()">CSV</button>
-                </div>
-            </div>
+            <button class="action-btn btn-export" onclick="exportData()">📥 내보내기</button>
             <button class="action-btn btn-import" onclick="document.getElementById('importFile').click()">📤 가져오기</button>
-            <input type="file" id="importFile" accept=".json,.csv" onchange="importData(event)" />
+            <input type="file" id="importFile" accept=".json" onchange="importData(event)" />
         </div>
 
         <ul id="todoList" class="todo-list"></ul>
@@ -692,7 +676,73 @@
         let archived = [];
         let editingId = null;
         let draggedElement = null;
-        let isDarkMode = false;
+
+        function setCookie(name, value, days) {
+            const date = new Date();
+            date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
+            const expires = "expires=" + date.toUTCString();
+            document.cookie = name + "=" + value + ";" + expires + ";path=/";
+        }
+
+        function getCookie(name) {
+            const nameEQ = name + "=";
+            const ca = document.cookie.split(';');
+            for (let i = 0; i < ca.length; i++) {
+                let c = ca[i];
+                while (c.charAt(0) === ' ') c = c.substring(1);
+                if (c.indexOf(nameEQ) === 0) return c.substring(nameEQ.length, c.length);
+            }
+            return null;
+        }
+
+        function loadData() {
+            const savedTodos = getCookie('todos');
+            const savedArchived = getCookie('archived');
+            const savedTheme = getCookie('theme');
+            
+            if (savedTodos) {
+                try {
+                    todos = JSON.parse(decodeURIComponent(savedTodos));
+                } catch (e) {
+                    todos = [];
+                }
+            }
+            
+            if (savedArchived) {
+                try {
+                    archived = JSON.parse(decodeURIComponent(savedArchived));
+                } catch (e) {
+                    archived = [];
+                }
+            }
+
+            if (savedTheme === 'dark') {
+                document.body.classList.add('dark-mode');
+            }
+
+            checkRepeatTodos();
+        }
+
+        function checkRepeatTodos() {
+            const today = new Date().toISOString().split('T')[0];
+            
+            todos.forEach(todo => {
+                if (todo.completed && todo.repeat && todo.date) {
+                    const todoDate = new Date(todo.date).toISOString().split('T')[0];
+                    if (todoDate < today) {
+                        handleRepeat(todo);
+                        saveData();
+                    }
+                }
+            });
+        }
+
+        function saveData() {
+            const encodedTodos = encodeURIComponent(JSON.stringify(todos));
+            const encodedArchived = encodeURIComponent(JSON.stringify(archived));
+            setCookie('todos', encodedTodos, 365);
+            setCookie('archived', encodedArchived, 365);
+        }
 
         function addTodo() {
             const text = document.getElementById('todoInput').value.trim();
@@ -718,6 +768,7 @@
             todos.push(todo);
             clearInputs();
             renderTodos();
+            saveData();
         }
 
         function clearInputs() {
@@ -741,6 +792,7 @@
                 }
                 
                 renderTodos();
+                saveData();
             }
         }
 
@@ -770,6 +822,7 @@
             if (confirm('정말 삭제하시겠습니까?')) {
                 todos = todos.filter(t => t.id !== id);
                 renderTodos();
+                saveData();
             }
         }
 
@@ -812,6 +865,7 @@
             
             closeEditModal();
             renderTodos();
+            saveData();
         }
 
         function clearCompleted() {
@@ -820,6 +874,7 @@
                 archived.push(...completedTodos);
                 todos = todos.filter(t => !t.completed);
                 renderTodos();
+                saveData();
             }
         }
 
@@ -828,15 +883,11 @@
                 archived.push(...todos);
                 todos = [];
                 renderTodos();
+                saveData();
             }
         }
 
-        function toggleExportMenu() {
-            const menu = document.getElementById('exportMenu');
-            menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
-        }
-
-        function exportJSON() {
+        function exportData() {
             const data = {
                 todos: todos,
                 archived: archived,
@@ -851,24 +902,6 @@
             a.download = `todos-${new Date().toISOString().split('T')[0]}.json`;
             a.click();
             URL.revokeObjectURL(url);
-            toggleExportMenu();
-        }
-
-        function exportCSV() {
-            let csv = 'ID,할일,완료여부,색상,카테고리,우선순위,날짜,시간,반복,메모\n';
-            
-            todos.forEach(todo => {
-                csv += `${todo.id},"${todo.text}",${todo.completed ? '완료' : '미완료'},"${todo.color}","${todo.category || ''}","${todo.priority}","${todo.date || ''}","${todo.time || ''}","${todo.repeat || ''}","${(todo.memo || '').replace(/"/g, '""')}"\n`;
-            });
-            
-            const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `todos-${new Date().toISOString().split('T')[0]}.csv`;
-            a.click();
-            URL.revokeObjectURL(url);
-            toggleExportMenu();
         }
 
         function importData(event) {
@@ -876,51 +909,16 @@
             if (!file) return;
             
             const reader = new FileReader();
-            const fileName = file.name.toLowerCase();
-            
             reader.onload = function(e) {
                 try {
-                    if (fileName.endsWith('.json')) {
-                        const data = JSON.parse(e.target.result);
-                        if (data.todos) {
-                            if (confirm('기존 데이터를 덮어쓰시겠습니까?')) {
-                                todos = data.todos;
-                                archived = data.archived || [];
-                                renderTodos();
-                                alert('JSON 데이터를 가져왔습니다!');
-                            }
-                        }
-                    } else if (fileName.endsWith('.csv')) {
-                        const lines = e.target.result.split('\n');
-                        const newTodos = [];
-                        
-                        for (let i = 1; i < lines.length; i++) {
-                            if (!lines[i].trim()) continue;
-                            
-                            const match = lines[i].match(/(\d+),"([^"]+)",([^,]+),"([^"]*)","([^"]*)","([^"]+)","([^"]*)","([^"]*)","([^"]*)","([^"]*)"/);
-                            if (match) {
-                                newTodos.push({
-                                    id: parseInt(match[1]),
-                                    text: match[2],
-                                    completed: match[3] === '완료',
-                                    color: match[4],
-                                    category: match[5] || null,
-                                    priority: match[6],
-                                    date: match[7] || null,
-                                    time: match[8] || null,
-                                    repeat: match[9] || null,
-                                    memo: match[10] || null,
-                                    order: newTodos.length
-                                });
-                            }
-                        }
-                        
-                        if (newTodos.length > 0) {
-                            if (confirm('기존 데이터를 덮어쓰시겠습니까?')) {
-                                todos = newTodos;
-                                renderTodos();
-                                alert('CSV 데이터를 가져왔습니다!');
-                            }
+                    const data = JSON.parse(e.target.result);
+                    if (data.todos) {
+                        if (confirm('기존 데이터를 덮어쓰시겠습니까?')) {
+                            todos = data.todos;
+                            archived = data.archived || [];
+                            renderTodos();
+                            saveData();
+                            alert('데이터를 가져왔습니다!');
                         }
                     }
                 } catch (err) {
@@ -949,6 +947,7 @@
                 archived = archived.filter(t => t.id !== id);
                 renderTodos();
                 renderArchive();
+                saveData();
             }
         }
 
@@ -956,6 +955,7 @@
             if (confirm('보관함에서 영구 삭제하시겠습니까?')) {
                 archived = archived.filter(t => t.id !== id);
                 renderArchive();
+                saveData();
             }
         }
 
@@ -969,7 +969,7 @@
                     <li class="todo-item priority-${todo.priority}" style="border-left-color: ${todo.color}">
                         <div class="todo-content">
                             <div class="todo-text">${todo.text}</div>
-                            ${todo.memo ? `<div class="memo-text">📝 ${todo.memo}</div>` : ''}
+                            ${todo.memo ? `<div class="memo-text">${todo.memo}</div>` : ''}
                         </div>
                         <div class="todo-actions">
                             <button class="icon-btn" onclick="restoreTodo(${todo.id})">↩️ 복원</button>
@@ -982,7 +982,8 @@
 
         function toggleTheme() {
             document.body.classList.toggle('dark-mode');
-            isDarkMode = !isDarkMode;
+            const isDark = document.body.classList.contains('dark-mode');
+            setCookie('theme', isDark ? 'dark' : 'light', 365);
         }
 
         function getDday(date) {
@@ -1061,6 +1062,7 @@
             });
             
             renderTodos();
+            saveData();
         }
 
         function renderTodos() {
@@ -1137,13 +1139,7 @@
         document.getElementById('filterStatus').addEventListener('change', renderTodos);
         document.getElementById('filterPriority').addEventListener('change', renderTodos);
 
-        document.addEventListener('click', (e) => {
-            const exportMenu = document.getElementById('exportMenu');
-            if (!e.target.closest('.btn-export') && exportMenu.style.display === 'flex') {
-                exportMenu.style.display = 'none';
-            }
-        });
-
+        loadData();
         renderTodos();
     </script>
 </body>
